@@ -16,8 +16,8 @@ const LISTEN_ADDR: &str = "127.0.0.1:8888";
 const AUTH_URL: &str = "https://accounts.spotify.com/authorize";
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 
-const SCOPE: &str =
-    "user-read-currently-playing user-read-playback-state user-modify-playback-state";
+const SCOPE: &str = "user-read-currently-playing user-read-playback-state user-modify-playback-state \
+     playlist-read-private playlist-read-collaborative";
 
 const OK_HTML: &str = "<html><body><h3>OK. You can close this window.</h3></body></html>";
 

@@ -1,35 +1,11 @@
-use anyhow::anyhow;
 use reqwest::blocking::{Client, RequestBuilder};
 
-const CURRENTLY_PLAYING_URL: &str = "https://api.spotify.com/v1/me/player/currently-playing";
-const PLAY_URL: &str = "https://api.spotify.com/v1/me/player/play";
-const PAUSE_URL: &str = "https://api.spotify.com/v1/me/player/pause";
-const NEXT_URL: &str = "https://api.spotify.com/v1/me/player/next";
-const PREV_URL: &str = "https://api.spotify.com/v1/me/player/previous";
-const DEVICES_URL: &str = "https://api.spotify.com/v1/me/player/devices";
-
-#[derive(Debug, Clone)]
-pub struct NowPlaying {
-    pub artist: String,
-    pub track: String,
-    pub album: String,
-    pub cover_url: Option<String>,
-    pub progress_ms: u64,
-    pub duration_ms: u64,
-    pub is_playing: bool,
-}
-
-#[derive(Debug)]
-pub enum ApiError {
-    Unauthorized,
-    Forbidden(String),
-    NotFound,
-    Other(anyhow::Error),
-}
-
-fn map_reqwest_err(e: reqwest::Error) -> ApiError {
-    ApiError::Other(anyhow!(e))
-}
+use crate::spotify::api::ApiError;
+use crate::spotify::api::error::{check_error_code, map_reqwest_err};
+use crate::spotify::api::parse::parse_now_playing;
+use crate::spotify::api::{
+    CURRENTLY_PLAYING_URL, DEVICES_URL, NEXT_URL, PAUSE_URL, PLAY_URL, PREV_URL,
+};
 
 fn with_device_id(req: RequestBuilder, device_id: Option<&str>) -> RequestBuilder {
     if let Some(d) = device_id {
@@ -39,10 +15,17 @@ fn with_device_id(req: RequestBuilder, device_id: Option<&str>) -> RequestBuilde
     }
 }
 
+fn simple_request(req: RequestBuilder) -> std::result::Result<u16, ApiError> {
+    let resp = req.send().map_err(map_reqwest_err)?;
+    let status = resp.status().as_u16();
+    check_error_code(status)?;
+    Ok(status)
+}
+
 pub fn currently_playing(
     client: &Client,
     access_token: &str,
-) -> std::result::Result<Option<NowPlaying>, ApiError> {
+) -> std::result::Result<Option<crate::spotify::api::NowPlaying>, ApiError> {
     let resp = client
         .get(CURRENTLY_PLAYING_URL)
         .bearer_auth(access_token)
@@ -62,43 +45,6 @@ pub fn currently_playing(
         .map_err(map_reqwest_err)?;
 
     parse_now_playing(&v)
-}
-
-fn parse_now_playing(v: &serde_json::Value) -> std::result::Result<Option<NowPlaying>, ApiError> {
-    if v["item"].is_null() {
-        return Ok(None);
-    }
-
-    let item = &v["item"];
-
-    let track = item["name"].as_str().unwrap_or("?");
-    let album = item["album"]["name"].as_str().unwrap_or("?");
-
-    let artist = item["artists"]
-        .as_array()
-        .and_then(|a| a.first())
-        .and_then(|a0| a0["name"].as_str())
-        .unwrap_or("?");
-
-    let cover_url = item["album"]["images"]
-        .as_array()
-        .and_then(|imgs| imgs.first())
-        .and_then(|img| img["url"].as_str())
-        .map(|s| s.to_string());
-
-    let progress_ms = v["progress_ms"].as_u64().unwrap_or(0);
-    let duration_ms = item["duration_ms"].as_u64().unwrap_or(0);
-    let is_playing = v["is_playing"].as_bool().unwrap_or(false);
-
-    Ok(Some(NowPlaying {
-        artist: artist.to_string(),
-        track: track.to_string(),
-        album: album.to_string(),
-        cover_url,
-        progress_ms,
-        duration_ms,
-        is_playing,
-    }))
 }
 
 pub fn get_device_id(
@@ -171,20 +117,22 @@ pub fn previous_track(
     simple_request(with_device_id(req, device_id))
 }
 
-fn check_error_code(status: u16) -> Result<(), ApiError> {
-    match status {
-        401 => Err(ApiError::Unauthorized),
-        403 => Err(ApiError::Forbidden(
-            "403 Forbidden (Scopes/Device prüfen)".to_string(),
-        )),
-        404 => Err(ApiError::NotFound),
-        _ => Ok(()),
-    }
-}
+pub fn play_in_context(
+    client: &Client,
+    access_token: &str,
+    device_id: Option<&str>,
+    context_uri: &str,
+    offset_uri: Option<&str>,
+) -> std::result::Result<u16, ApiError> {
+    let mut body = serde_json::json!({
+        "context_uri": context_uri,
+    });
 
-fn simple_request(req: RequestBuilder) -> std::result::Result<u16, ApiError> {
-    let resp = req.send().map_err(map_reqwest_err)?;
-    let status = resp.status().as_u16();
-    check_error_code(status)?;
-    Ok(status)
+    if let Some(u) = offset_uri {
+        body["offset"] = serde_json::json!({ "uri": u });
+    }
+
+    let req = client.put(PLAY_URL).bearer_auth(access_token).json(&body);
+
+    simple_request(with_device_id(req, device_id))
 }

@@ -13,10 +13,10 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
+    widgets::{Block, BorderType, Borders, List, ListItem, Paragraph},
 };
 
-use crate::app::App;
+use crate::app::{App, BrowserFocus, View};
 use crate::ui::cover;
 
 const ACCENT: Color = Color::Rgb(168, 138, 255);
@@ -27,7 +27,7 @@ const DIM: Color = Color::DarkGray;
 const CELL_ASPECT: f32 = 2.0;
 
 const UI_TICK: Duration = Duration::from_millis(100);
-const FETCH_INTERVAL: Duration = Duration::from_millis(1200);
+const FETCH_INTERVAL: Duration = Duration::from_millis(800);
 
 pub fn run() -> Result<()> {
     enable_raw_mode()?;
@@ -59,123 +59,260 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
         terminal.draw(|f| {
             let size = f.size();
 
-            // ===== Layout: 3 blocks =====
-            let chunks = Layout::default()
-                .direction(Direction::Vertical)
-                .margin(1)
-                .constraints([
-                    Constraint::Length(3), // status
-                    Constraint::Min(12),   // cover
-                    Constraint::Length(7), // track + time
-                ])
-                .split(size);
+            match app.view {
+                View::NowPlaying => {
+                    // ===== Layout: 3 blocks =====
+                    let chunks = Layout::default()
+                        .direction(Direction::Vertical)
+                        .margin(1)
+                        .constraints([
+                            Constraint::Length(3), // status
+                            Constraint::Min(12),   // cover
+                            Constraint::Length(7), // track + time
+                        ])
+                        .split(size);
 
-            // ===== Status / Header =====
-            let header_line = Line::from(vec![
-                Span::styled(
-                    "Luna",
-                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled("  v-nic03", Style::default().fg(FG)),
-                Span::raw("  "),
-                Span::styled(
-                    format!("• {}", app.status),
-                    Style::default().fg(DIM).add_modifier(Modifier::ITALIC),
-                ),
-            ]);
+                    // ===== Status / Header =====
+                    let header_line = Line::from(vec![
+                        Span::styled(
+                            "vnic03", // TODO: Allow user to config
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw("  "),
+                        Span::styled(
+                            format!("• {}", app.status),
+                            Style::default().fg(DIM).add_modifier(Modifier::ITALIC),
+                        ),
+                        Span::raw("  "),
+                        Span::styled("• [b] browser", Style::default().fg(DIM)),
+                    ]);
 
-            let header = Paragraph::new(header_line)
-                .alignment(Alignment::Center)
-                .block(
-                    Block::default()
+                    let header = Paragraph::new(header_line)
+                        .alignment(Alignment::Center)
+                        .block(
+                            Block::default()
+                                .borders(Borders::ALL)
+                                .border_type(BorderType::Rounded),
+                        );
+                    f.render_widget(header, chunks[0]);
+
+                    // ===== Cover =====
+                    let cover_cols = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([
+                            Constraint::Min(0),
+                            Constraint::Length(48),
+                            Constraint::Min(0),
+                        ])
+                        .split(chunks[1]);
+
+                    let cover_area = cover_cols[1];
+                    last_cover_area = Some(cover_area);
+
+                    let cover_block = Block::default()
                         .borders(Borders::ALL)
-                        .border_type(BorderType::Rounded),
-                );
-            f.render_widget(header, chunks[0]);
+                        .border_type(BorderType::Rounded)
+                        .title(Line::from(vec![Span::styled(
+                            " NOW PLAYING ",
+                            Style::default().fg(DIM),
+                        )]));
+                    f.render_widget(cover_block, cover_area);
 
-            // ===== Cover =====
-            let cover_cols = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([
-                    Constraint::Min(0),
-                    Constraint::Length(48),
-                    Constraint::Min(0),
-                ])
-                .split(chunks[1]);
+                    // ===== Track + Time =====
+                    let combined = chunks[2];
 
-            let cover_area = cover_cols[1];
-            last_cover_area = Some(cover_area);
+                    let combined_block = Block::default()
+                        .borders(Borders::ALL)
+                        .border_type(BorderType::Rounded)
+                        .title(Line::from(vec![Span::styled(
+                            " TRACK ",
+                            Style::default().fg(DIM),
+                        )]));
+                    let inner = combined_block.inner(combined);
+                    f.render_widget(combined_block, combined);
 
-            let cover_block = Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .title(Line::from(vec![Span::styled(
-                    " NOW PLAYING ",
-                    Style::default().fg(DIM),
-                )]));
-            f.render_widget(cover_block, cover_area);
+                    let inner_rows = Layout::default()
+                        .direction(Direction::Vertical)
+                        .constraints([
+                            Constraint::Length(5), // track text
+                            Constraint::Length(1), // time
+                        ])
+                        .split(inner);
 
-            // ===== Track + Time =====
-            let combined = chunks[2];
+                    // --- Track text ---
+                    let (track, artist, album) = if let Some(np) = &app.now {
+                        (np.track.as_str(), np.artist.as_str(), np.album.as_str())
+                    } else {
+                        ("Nothing playing", "—", "—")
+                    };
 
-            let combined_block = Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .title(Line::from(vec![Span::styled(
-                    " TRACK ",
-                    Style::default().fg(DIM),
-                )]));
-            let inner = combined_block.inner(combined);
-            f.render_widget(combined_block, combined);
+                    let track_lines = vec![
+                        Line::from(vec![Span::styled(
+                            track,
+                            Style::default().fg(FG).add_modifier(Modifier::BOLD),
+                        )]),
+                        Line::from(vec![
+                            Span::styled("by ", Style::default().fg(DIM)),
+                            Span::styled(artist, Style::default().fg(FG)),
+                            Span::styled(" on ", Style::default().fg(DIM)),
+                            Span::styled(album, Style::default().fg(FG)),
+                        ]),
+                    ];
 
-            let inner_rows = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(5), // track text
-                    Constraint::Length(1), // time
-                ])
-                .split(inner);
+                    let track_text = Paragraph::new(track_lines).alignment(Alignment::Center);
+                    f.render_widget(track_text, inner_rows[0]);
 
-            // --- Track text ---
-            let (track, artist, album) = if let Some(np) = &app.now {
-                (np.track.as_str(), np.artist.as_str(), np.album.as_str())
-            } else {
-                ("Nothing playing", "—", "—")
-            };
+                    // --- time line ---
+                    let label = if let Some(np) = &app.now {
+                        let p = app.computed_progress_ms();
+                        let d = np.duration_ms.max(1);
+                        format!("{} / {}", fmt_ms(p), fmt_ms(d))
+                    } else {
+                        "0:00 / 0:00".to_string()
+                    };
 
-            let track_lines = vec![
-                Line::from(vec![Span::styled(
-                    track,
-                    Style::default().fg(FG).add_modifier(Modifier::BOLD),
-                )]),
-                Line::from(vec![
-                    Span::styled("by ", Style::default().fg(DIM)),
-                    Span::styled(artist, Style::default().fg(FG)),
-                    Span::styled(" on ", Style::default().fg(DIM)),
-                    Span::styled(album, Style::default().fg(FG)),
-                ]),
-            ];
-
-            let track_text = Paragraph::new(track_lines).alignment(Alignment::Center);
-            f.render_widget(track_text, inner_rows[0]);
-
-            // --- time line ---
-            let label = if let Some(np) = &app.now {
-                let p = app.computed_progress_ms();
-                let d = np.duration_ms.max(1);
-                format!("{} / {}", fmt_ms(p), fmt_ms(d))
-            } else {
-                "0:00 / 0:00".to_string()
-            };
-
-            let time_line =
-                Paragraph::new(Line::from(Span::styled(label, Style::default().fg(ACCENT))))
+                    let time_line = Paragraph::new(Line::from(Span::styled(
+                        label,
+                        Style::default().fg(ACCENT),
+                    )))
                     .alignment(Alignment::Center);
-            f.render_widget(time_line, inner_rows[1]);
+                    f.render_widget(time_line, inner_rows[1]);
+                }
+
+                View::Browser => {
+                    // ===== Layout: header, main, footer =====
+                    let chunks = Layout::default()
+                        .direction(Direction::Vertical)
+                        .margin(1)
+                        .constraints([
+                            Constraint::Length(3),
+                            Constraint::Min(10),
+                            Constraint::Length(3),
+                        ])
+                        .split(size);
+
+                    // Header
+                    let title = match app.browser.opened_playlist_name.as_deref() {
+                        Some(name) => format!("BROWSER — {}", name),
+                        None => "BROWSER".to_string(),
+                    };
+
+                    let header_line = Line::from(vec![
+                        Span::styled(
+                            title,
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw("  "),
+                        Span::styled(format!("• {}", app.status), Style::default().fg(DIM)),
+                        Span::raw("  "),
+                        Span::styled(
+                            "[Esc] back  [Tab] switch  [Enter] open/play",
+                            Style::default().fg(DIM),
+                        ),
+                    ]);
+
+                    let header = Paragraph::new(header_line)
+                        .alignment(Alignment::Center)
+                        .block(
+                            Block::default()
+                                .borders(Borders::ALL)
+                                .border_type(BorderType::Rounded),
+                        );
+                    f.render_widget(header, chunks[0]);
+
+                    // Main: two panels
+                    let cols = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
+                        .split(chunks[1]);
+
+                    // Left: playlists
+                    let left_title = match app.browser.focus {
+                        BrowserFocus::Playlists => Span::styled(
+                            " PLAYLISTS ",
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        _ => Span::styled(" PLAYLISTS ", Style::default().fg(DIM)),
+                    };
+
+                    let playlist_items = app
+                        .browser
+                        .playlists
+                        .iter()
+                        .map(|p| {
+                            let line = format!("{}  ({})", p.name, p.tracks_total);
+                            ListItem::new(line)
+                        })
+                        .collect::<Vec<_>>();
+
+                    let playlists = List::new(playlist_items)
+                        .block(
+                            Block::default()
+                                .borders(Borders::ALL)
+                                .border_type(BorderType::Rounded)
+                                .title(Line::from(left_title)),
+                        )
+                        .highlight_symbol("➜ ")
+                        .highlight_style(Style::default().fg(FG).add_modifier(Modifier::BOLD));
+
+                    f.render_stateful_widget(playlists, cols[0], &mut app.browser.playlists_state);
+
+                    // Right: tracks
+                    let right_title = match app.browser.focus {
+                        BrowserFocus::Tracks => Span::styled(
+                            " TRACKS ",
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        _ => Span::styled(" TRACKS ", Style::default().fg(DIM)),
+                    };
+
+                    let track_items = app
+                        .browser
+                        .tracks
+                        .iter()
+                        .map(|t| {
+                            let playable = t.uri.is_some();
+                            let prefix = if playable { " " } else { "×" };
+                            let line = format!("{prefix} {} — {}", t.artist, t.name);
+                            ListItem::new(line)
+                        })
+                        .collect::<Vec<_>>();
+
+                    let tracks = List::new(track_items)
+                        .block(
+                            Block::default()
+                                .borders(Borders::ALL)
+                                .border_type(BorderType::Rounded)
+                                .title(Line::from(right_title)),
+                        )
+                        .highlight_symbol("➜ ")
+                        .highlight_style(Style::default().fg(FG).add_modifier(Modifier::BOLD));
+
+                    f.render_stateful_widget(tracks, cols[1], &mut app.browser.tracks_state);
+
+                    // Footer: mini now playing
+                    let footer_text = if let Some(np) = &app.now {
+                        format!("Playing: {} — {}  ({})", np.artist, np.track, np.album)
+                    } else {
+                        "Playing: —".to_string()
+                    };
+
+                    let footer =
+                        Paragraph::new(Span::styled(footer_text, Style::default().fg(DIM)))
+                            .alignment(Alignment::Center)
+                            .block(
+                                Block::default()
+                                    .borders(Borders::ALL)
+                                    .border_type(BorderType::Rounded),
+                            );
+
+                    f.render_widget(footer, chunks[2]);
+                }
+            }
         })?;
 
         // ===== Kitty cover render =====
-        if cover::is_kitty() && app.cover_dirty {
+        if app.view == View::NowPlaying && cover::is_kitty() && app.cover_dirty {
             app.cover_dirty = false;
             let _ = cover::kitty_clear();
 
@@ -205,14 +342,28 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
                     KeyCode::Char('q') => break,
-                    KeyCode::Char('r') => app.force_refresh(),
-                    KeyCode::Char(' ') => app.toggle_play_pause(),
-                    KeyCode::Char('n') => app.next_track(),
-                    KeyCode::Char('p') => app.prev_track(),
+
+                    // Global-ish
+                    KeyCode::Char('b') => app.toggle_browser(),
+
+                    // NowPlaying keys
+                    KeyCode::Char('r') if app.view == View::NowPlaying => app.force_refresh(),
+                    KeyCode::Char(' ') if app.view == View::NowPlaying => app.toggle_play_pause(),
+                    KeyCode::Char('n') if app.view == View::NowPlaying => app.next_track(),
+                    KeyCode::Char('p') if app.view == View::NowPlaying => app.prev_track(),
+
+                    // Browser keys
+                    KeyCode::Esc if app.view == View::Browser => app.browser_back(),
+                    KeyCode::Tab if app.view == View::Browser => app.browser_switch_focus(),
+                    KeyCode::Down if app.view == View::Browser => app.browser_move_down(),
+                    KeyCode::Up if app.view == View::Browser => app.browser_move_up(),
+                    KeyCode::Enter if app.view == View::Browser => app.browser_enter(),
+
                     _ => {}
                 },
+
                 Event::Resize(_, _) => {
-                    if cover::is_kitty() {
+                    if cover::is_kitty() && app.view == View::NowPlaying {
                         app.cover_dirty = true;
                     }
                 }

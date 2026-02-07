@@ -6,7 +6,7 @@ use crate::{cache, config};
 mod api;
 mod auth;
 
-pub use api::NowPlaying;
+pub use api::{NowPlaying, Playlist, PlaylistTrack};
 
 const EXPIRY_SAFETY_MARGIN_SECS: u64 = 30;
 
@@ -69,6 +69,145 @@ impl SpotifyClient {
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(api::ApiError::NotFound) => Ok(None),
+        }
+    }
+
+    // === Playlist ===
+
+    pub fn playlists_page(
+        &mut self,
+        limit: u32,
+        offset: u32,
+    ) -> Result<(Vec<api::Playlist>, Option<String>)> {
+        self.refresh_if_needed()?;
+
+        match api::playlists_page(&self.http, &self.token.access_token, limit, offset) {
+            Ok(v) => Ok(v),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                api::playlists_page(&self.http, &self.token.access_token, limit, offset)
+                    .map_err(|e| anyhow!("API error after refresh: {:?}", e))
+            }
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(api::ApiError::NotFound) => Ok((vec![], None)),
+        }
+    }
+
+    pub fn playlists_all(&mut self) -> Result<Vec<api::Playlist>> {
+        self.refresh_if_needed()?;
+
+        match api::playlists_all(&self.http, &self.token.access_token) {
+            Ok(v) => Ok(v),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                api::playlists_all(&self.http, &self.token.access_token)
+                    .map_err(|e| anyhow!("API error after refresh: {:?}", e))
+            }
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(api::ApiError::NotFound) => Ok(vec![]),
+        }
+    }
+
+    pub fn playlist_tracks_page(
+        &mut self,
+        playlist_id: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<(Vec<api::PlaylistTrack>, Option<String>)> {
+        self.refresh_if_needed()?;
+
+        match api::playlist_tracks_page(
+            &self.http,
+            &self.token.access_token,
+            playlist_id,
+            limit,
+            offset,
+        ) {
+            Ok(v) => Ok(v),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                api::playlist_tracks_page(
+                    &self.http,
+                    &self.token.access_token,
+                    playlist_id,
+                    limit,
+                    offset,
+                )
+                .map_err(|e| anyhow!("API error after refresh: {:?}", e))
+            }
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(api::ApiError::NotFound) => Ok((vec![], None)),
+        }
+    }
+
+    pub fn playlist_tracks_all(&mut self, playlist_id: &str) -> Result<Vec<api::PlaylistTrack>> {
+        self.refresh_if_needed()?;
+
+        match api::playlist_tracks_all(&self.http, &self.token.access_token, playlist_id) {
+            Ok(v) => Ok(v),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                api::playlist_tracks_all(&self.http, &self.token.access_token, playlist_id)
+                    .map_err(|e| anyhow!("API error after refresh: {:?}", e))
+            }
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(api::ApiError::NotFound) => Ok(vec![]),
+        }
+    }
+
+    pub fn play_from_playlist(
+        &mut self,
+        playlist_uri: &str,
+        track_uri: Option<&str>,
+    ) -> Result<()> {
+        self.refresh_if_needed()?;
+
+        let dev = self.ensure_device_id()?;
+        let res = api::play_in_context(
+            &self.http,
+            &self.token.access_token,
+            dev.as_deref(),
+            playlist_uri,
+            track_uri,
+        );
+
+        match res {
+            Ok(_) => Ok(()),
+
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                let dev = self.ensure_device_id()?;
+                api::play_in_context(
+                    &self.http,
+                    &self.token.access_token,
+                    dev.as_deref(),
+                    playlist_uri,
+                    track_uri,
+                )
+                .map(|_| ())
+                .map_err(|e| anyhow!("Play in context failed after refresh: {:?}", e))
+            }
+
+            Err(api::ApiError::NotFound) => {
+                self.last_device_id = None;
+                let dev = self.ensure_device_id()?;
+                api::play_in_context(
+                    &self.http,
+                    &self.token.access_token,
+                    dev.as_deref(),
+                    playlist_uri,
+                    track_uri,
+                )
+                .map(|_| ())
+                .map_err(|e| anyhow!("Play in context failed after device retry: {:?}", e))
+            }
+
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
         }
     }
 
@@ -156,7 +295,6 @@ impl SpotifyClient {
             }
 
             Err(api::ApiError::NotFound) => {
-                // Device stale -> device cache reset -> get new device_id -> retry
                 self.last_device_id = None;
                 let dev = self.ensure_device_id()?;
                 f(&self.http, &self.token.access_token, dev.as_deref())

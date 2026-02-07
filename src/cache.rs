@@ -1,3 +1,13 @@
+//! Persistent cache for Spotify OAuth tokens.
+//!
+//! This module stores the OAuth access token, refresh token, and expiry metadata
+//! on disk to avoid re-running the OAuth login flow on every application start.
+//!
+//! The cache is stored inside the application's XDG config directory
+//! (e.g. `~/.config/spotify-widget/token.json`).
+//!
+//! On startup, an automatic migration from a legacy token path is performed
+//! if a cached token already exists.
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -6,7 +16,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::app;
+use crate::config;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TokenCache {
@@ -17,7 +27,7 @@ pub struct TokenCache {
 }
 
 pub fn token_path() -> Result<PathBuf> {
-    Ok(app::app_config_dir()?.join("token.json"))
+    Ok(config::app_config_dir()?.join("token.json"))
 }
 
 fn legacy_token_path() -> PathBuf {
@@ -41,7 +51,7 @@ pub fn ensure_token_migrated() -> Result<()> {
                 .with_context(|| format!("Failed to create parent dir {:?}", parent))?;
         }
         fs::copy(&old_path, &new_path)?;
-        println!("Token migriert: {:?} -> {:?}", old_path, new_path);
+        println!("Token migrated: {:?} -> {:?}", old_path, new_path);
     }
 
     Ok(())
