@@ -15,7 +15,6 @@ pub struct SpotifyClient {
     token_path: std::path::PathBuf,
     token: cache::TokenCache,
     http: Client,
-    last_device_id: Option<String>,
 }
 
 impl SpotifyClient {
@@ -41,7 +40,6 @@ impl SpotifyClient {
             token_path,
             token,
             http: Client::new(),
-            last_device_id: None,
         })
     }
 
@@ -69,6 +67,7 @@ impl SpotifyClient {
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(api::ApiError::NotFound) => Ok(None),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
@@ -91,6 +90,7 @@ impl SpotifyClient {
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(api::ApiError::NotFound) => Ok((vec![], None)),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
@@ -107,6 +107,7 @@ impl SpotifyClient {
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(api::ApiError::NotFound) => Ok(vec![]),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
@@ -140,6 +141,7 @@ impl SpotifyClient {
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(api::ApiError::NotFound) => Ok((vec![], None)),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
@@ -156,6 +158,7 @@ impl SpotifyClient {
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(api::ApiError::NotFound) => Ok(vec![]),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
@@ -193,7 +196,6 @@ impl SpotifyClient {
             }
 
             Err(api::ApiError::NotFound) => {
-                self.last_device_id = None;
                 let dev = self.ensure_device_id()?;
                 api::play_in_context(
                     &self.http,
@@ -208,6 +210,7 @@ impl SpotifyClient {
 
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
@@ -281,6 +284,10 @@ impl SpotifyClient {
         self.refresh_if_needed()?;
 
         let dev = self.ensure_device_id()?;
+        if dev.is_none() {
+            return Err(anyhow!(api::ApiError::NoDeviceAvailable));
+        }
+
         let res = f(&self.http, &self.token.access_token, dev.as_deref());
 
         match res {
@@ -295,8 +302,12 @@ impl SpotifyClient {
             }
 
             Err(api::ApiError::NotFound) => {
-                self.last_device_id = None;
+                std::thread::sleep(std::time::Duration::from_millis(300));
+
                 let dev = self.ensure_device_id()?;
+                if dev.is_none() {
+                    return Err(anyhow!(api::ApiError::NoDeviceAvailable));
+                }
                 f(&self.http, &self.token.access_token, dev.as_deref())
                     .map(|_| ())
                     .map_err(|e| anyhow!("{name} failed after device retry: {:?}", e))
@@ -304,17 +315,12 @@ impl SpotifyClient {
 
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
+            Err(e) => Err(anyhow!(e)),
         }
     }
 
     fn ensure_device_id(&mut self) -> Result<Option<String>> {
-        if self.last_device_id.is_some() {
-            return Ok(self.last_device_id.clone());
-        }
-
-        let dev = api::get_device_id(&self.http, &self.token.access_token)
-            .map_err(|e| anyhow!("get_device_id failed: {:?}", e))?;
-        self.last_device_id = dev.clone();
-        Ok(dev)
+        api::get_device_id(&self.http, &self.token.access_token)
+            .map_err(|e| anyhow!("get_device_id failed: {:?}", e))
     }
 }

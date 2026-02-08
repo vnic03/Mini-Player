@@ -83,6 +83,7 @@ pub struct App {
     pub cover_dirty: bool,
 
     pub status: String,
+    status_until: Option<Instant>,
 
     last_fetch: Instant,
     last_tick: Instant,
@@ -102,6 +103,7 @@ impl App {
             last_cover_url: None,
             cover_dirty: true,
             status: "Ready".to_string(),
+            status_until: None,
             last_fetch: Instant::now() - Duration::from_secs(10),
             last_tick: Instant::now(),
             progress_anchor_ms: 0,
@@ -113,6 +115,19 @@ impl App {
 
     pub fn tick(&mut self) {
         self.last_tick = Instant::now();
+
+        // clears status if time is expired
+        if let Some(until) = self.status_until {
+            if Instant::now() >= until {
+                self.status = "Ready".to_string();
+                self.status_until = None;
+            }
+        }
+    }
+
+    fn set_status(&mut self, msg: impl Into<String>, ttl: Duration) {
+        self.status = msg.into();
+        self.status_until = Some(Instant::now() + ttl);
     }
 
     pub fn maybe_fetch(&mut self, interval: Duration) {
@@ -130,14 +145,14 @@ impl App {
                 self.sync_cover_from_now();
                 self.sync_playback_state(v);
             }
-            Err(e) => self.status = format!("Error: {e}"),
+            Err(e) => self.set_status(format!("Error: {e}"), Duration::from_secs(5)),
         }
     }
 
     pub fn force_refresh(&mut self) {
         match self.spotify.force_refresh() {
             Ok(_) => self.status = "Refreshed token".into(),
-            Err(e) => self.status = format!("Refresh failed: {e}"),
+            Err(e) => self.set_status(format!("Refresh failed: {e}"), Duration::from_secs(5)),
         }
     }
 
@@ -162,7 +177,7 @@ impl App {
 
         match res {
             Ok(_) => self.fetch_now_playing(),
-            Err(e) => self.status = format!("Control error: {e}"),
+            Err(e) => self.set_status(format!("Control Error: {e}"), Duration::from_secs(5)),
         }
     }
 
