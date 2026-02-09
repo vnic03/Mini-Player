@@ -2,9 +2,10 @@ use reqwest::blocking::{Client, RequestBuilder};
 
 use crate::spotify::api::ApiError;
 use crate::spotify::api::error::{check_error_code, map_reqwest_err};
-use crate::spotify::api::parse::parse_now_playing;
+use crate::spotify::api::parse::{parse_now_playing, parse_playback_state};
 use crate::spotify::api::{
-    CURRENTLY_PLAYING_URL, DEVICES_URL, NEXT_URL, PAUSE_URL, PLAY_URL, PREV_URL,
+    CURRENTLY_PLAYING_URL, DEVICES_URL, NEXT_URL, PAUSE_URL, PLAY_URL, PLAYER_URL, PREV_URL,
+    REPEAT_URL, SHUFFLE_URL,
 };
 
 fn with_device_id(req: RequestBuilder, device_id: Option<&str>) -> RequestBuilder {
@@ -158,6 +159,58 @@ pub fn play_in_context(
     }
 
     let req = client.put(PLAY_URL).bearer_auth(access_token).json(&body);
+
+    simple_request(with_device_id(req, device_id))
+}
+
+pub fn playback_state(
+    client: &Client,
+    access_token: &str,
+) -> std::result::Result<Option<crate::spotify::api::PlaybackState>, ApiError> {
+    let resp = client
+        .get(PLAYER_URL)
+        .bearer_auth(access_token)
+        .send()
+        .map_err(map_reqwest_err)?;
+
+    let status = resp.status().as_u16();
+    check_error_code(status)?;
+
+    let v: serde_json::Value = resp
+        .error_for_status()
+        .map_err(map_reqwest_err)?
+        .json()
+        .map_err(map_reqwest_err)?;
+
+    parse_playback_state(&v).map(Some)
+}
+
+pub fn set_shuffle(
+    client: &Client,
+    access_token: &str,
+    device_id: Option<&str>,
+    state: bool,
+) -> std::result::Result<u16, ApiError> {
+    let req = client
+        .put(SHUFFLE_URL)
+        .bearer_auth(access_token)
+        .query(&[("state", if state { "true" } else { "false" })])
+        .body("");
+
+    simple_request(with_device_id(req, device_id))
+}
+
+pub fn set_repeat(
+    client: &Client,
+    access_token: &str,
+    device_id: Option<&str>,
+    state: &str, // "off" | "context" | "track"
+) -> std::result::Result<u16, ApiError> {
+    let req = client
+        .put(REPEAT_URL)
+        .bearer_auth(access_token)
+        .query(&[("state", state)])
+        .body("");
 
     simple_request(with_device_id(req, device_id))
 }

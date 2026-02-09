@@ -17,6 +17,7 @@ use ratatui::{
 };
 
 use crate::app::{App, BrowserFocus, View};
+use crate::spotify::RepeatState;
 use crate::ui::cover;
 
 const ACCENT: Color = Color::Rgb(168, 138, 255);
@@ -73,6 +74,29 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
                         .split(size);
 
                     // ===== Status / Header =====
+                    let (shuffle_on, repeat_state) = match &app.playback {
+                        Some(p) => (p.shuffle, Some(p.repeat)),
+                        None => (false, None),
+                    };
+
+                    let shuffle_style = if shuffle_on {
+                        Style::default().fg(ACCENT).add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(DIM)
+                    };
+
+                    let (repeat_glyph, repeat_style) = match repeat_state {
+                        Some(RepeatState::Context) => (
+                            glyph_repeat(),
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        Some(RepeatState::Track) => (
+                            glyph_repeat_one(),
+                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                        ),
+                        _ => (glyph_repeat(), Style::default().fg(DIM)), // Off oder unknown
+                    };
+
                     let header_line = Line::from(vec![
                         Span::styled(
                             "vnic03", // TODO: Allow user to config
@@ -84,7 +108,10 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
                             Style::default().fg(DIM).add_modifier(Modifier::ITALIC),
                         ),
                         Span::raw("  "),
-                        Span::styled("• [b] browser", Style::default().fg(DIM)),
+                        Span::styled("• ", Style::default().fg(DIM)),
+                        Span::styled(glyph_shuffle(), shuffle_style),
+                        Span::raw(" "),
+                        Span::styled(repeat_glyph, repeat_style),
                     ]);
 
                     let header = Paragraph::new(header_line)
@@ -337,7 +364,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
             }
         }
 
-        // ===== Input =====
+        // ===== Keybindings =====
         if event::poll(UI_TICK)? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
@@ -347,8 +374,10 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
                     KeyCode::Char('b') => app.toggle_browser(),
 
                     // NowPlaying keys
-                    KeyCode::Char('r') if app.view == View::NowPlaying => app.force_refresh(),
+                    KeyCode::Char('R') if app.view == View::NowPlaying => app.force_refresh(),
                     KeyCode::Char(' ') if app.view == View::NowPlaying => app.toggle_play_pause(),
+                    KeyCode::Char('s') if app.view == View::NowPlaying => app.toggle_shuffle(),
+                    KeyCode::Char('r') if app.view == View::NowPlaying => app.cycle_repeat(),
                     KeyCode::Char('n') if app.view == View::NowPlaying => app.next_track(),
                     KeyCode::Char('p') if app.view == View::NowPlaying => app.prev_track(),
 
@@ -380,4 +409,16 @@ fn fmt_ms(ms: u64) -> String {
     let m = total / 60;
     let s = total % 60;
     format!("{m}:{s:02}")
+}
+
+fn glyph_shuffle() -> &'static str {
+    "󰒟"
+}
+
+fn glyph_repeat() -> &'static str {
+    "󰑖"
+}
+
+fn glyph_repeat_one() -> &'static str {
+    "󰑘"
 }

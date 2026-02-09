@@ -6,7 +6,7 @@ use crate::{cache, config};
 mod api;
 mod auth;
 
-pub use api::{NowPlaying, Playlist, PlaylistTrack};
+pub use api::{NowPlaying, PlaybackState, Playlist, PlaylistTrack, RepeatState};
 
 const EXPIRY_SAFETY_MARGIN_SECS: u64 = 30;
 
@@ -208,6 +208,106 @@ impl SpotifyClient {
                 .map_err(|e| anyhow!("Play in context failed after device retry: {:?}", e))
             }
 
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(e) => Err(anyhow!(e)),
+        }
+    }
+
+    // === Shuffle & Repeat ===
+
+    pub fn playback_state(&mut self) -> Result<Option<api::PlaybackState>> {
+        self.refresh_if_needed()?;
+
+        match api::playback_state(&self.http, &self.token.access_token) {
+            Ok(v) => Ok(v),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                api::playback_state(&self.http, &self.token.access_token)
+                    .map_err(|e| anyhow!("API error after refresh: {:?}", e))
+            }
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(api::ApiError::NotFound) => Ok(None),
+            Err(e) => Err(anyhow!(e)),
+        }
+    }
+
+    pub fn set_shuffle(&mut self, state: bool) -> Result<()> {
+        self.refresh_if_needed()?;
+        let dev = self.ensure_device_id()?;
+        if dev.is_none() {
+            return Err(anyhow!(api::ApiError::NoDeviceAvailable));
+        }
+
+        let res = api::set_shuffle(&self.http, &self.token.access_token, dev.as_deref(), state);
+        match res {
+            Ok(_) => Ok(()),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                let dev = self.ensure_device_id()?;
+                api::set_shuffle(&self.http, &self.token.access_token, dev.as_deref(), state)
+                    .map(|_| ())
+                    .map_err(|e| anyhow!("Shuffle failed after refresh: {:?}", e))
+            }
+            Err(api::ApiError::NotFound) => {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let dev = self.ensure_device_id()?;
+                api::set_shuffle(&self.http, &self.token.access_token, dev.as_deref(), state)
+                    .map(|_| ())
+                    .map_err(|e| anyhow!("Shuffle failed after device retry: {:?}", e))
+            }
+            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
+            Err(api::ApiError::Other(e)) => Err(e),
+            Err(e) => Err(anyhow!(e)),
+        }
+    }
+
+    pub fn set_repeat(&mut self, state: api::RepeatState) -> Result<()> {
+        self.refresh_if_needed()?;
+        let dev = self.ensure_device_id()?;
+        if dev.is_none() {
+            return Err(anyhow!(api::ApiError::NoDeviceAvailable));
+        }
+
+        let state_str = match state {
+            api::RepeatState::Off => "off",
+            api::RepeatState::Context => "context",
+            api::RepeatState::Track => "track",
+        };
+
+        let res = api::set_repeat(
+            &self.http,
+            &self.token.access_token,
+            dev.as_deref(),
+            state_str,
+        );
+        match res {
+            Ok(_) => Ok(()),
+            Err(api::ApiError::Unauthorized) => {
+                self.refresh_and_persist()?;
+                let dev = self.ensure_device_id()?;
+                api::set_repeat(
+                    &self.http,
+                    &self.token.access_token,
+                    dev.as_deref(),
+                    state_str,
+                )
+                .map(|_| ())
+                .map_err(|e| anyhow!("Repeat failed after refresh: {:?}", e))
+            }
+            Err(api::ApiError::NotFound) => {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let dev = self.ensure_device_id()?;
+                api::set_repeat(
+                    &self.http,
+                    &self.token.access_token,
+                    dev.as_deref(),
+                    state_str,
+                )
+                .map(|_| ())
+                .map_err(|e| anyhow!("Repeat failed after device retry: {:?}", e))
+            }
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
             Err(e) => Err(anyhow!(e)),

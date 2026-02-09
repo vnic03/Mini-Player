@@ -1,11 +1,12 @@
 use crate::spotify::api::ApiError;
 use crate::spotify::api::dto::{PlaylistItem, TrackObject};
-use crate::spotify::api::models::{NowPlaying, Playlist, PlaylistTrack};
+use crate::spotify::api::models::{
+    NowPlaying, PlaybackState, Playlist, PlaylistTrack, RepeatState,
+};
 
 const UNKNOWN: &str = "?";
 
 pub(crate) fn parse_now_playing(v: &serde_json::Value) -> Result<Option<NowPlaying>, ApiError> {
-    // Spotify returns { item: null } when nothing is playing
     if v["item"].is_null() {
         return Ok(None);
     }
@@ -74,4 +75,23 @@ pub(crate) fn track_object_to_playlist_track(t: TrackObject) -> PlaylistTrack {
         duration_ms: t.duration_ms,
         is_local: t.is_local,
     }
+}
+
+pub fn parse_playback_state(v: &serde_json::Value) -> Result<PlaybackState, ApiError> {
+    let shuffle = v["shuffle_state"].as_bool().ok_or_else(|| {
+        ApiError::Other(anyhow::anyhow!(
+            "missing shuffle_state in /me/player response"
+        ))
+    })?;
+
+    let repeat_str = v["repeat_state"].as_str().ok_or_else(|| {
+        ApiError::Other(anyhow::anyhow!(
+            "missing repeat_state in /me/player response"
+        ))
+    })?;
+
+    let repeat = RepeatState::from_api(repeat_str)
+        .ok_or_else(|| ApiError::Other(anyhow::anyhow!("unknown repeat_state: {repeat_str}")))?;
+
+    Ok(PlaybackState { shuffle, repeat })
 }

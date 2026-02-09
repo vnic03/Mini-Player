@@ -28,3 +28,27 @@ pub struct PlaylistTrack {
     pub duration_ms: u64,
     pub is_local: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatState {
+    Off,
+    Track,
+    Context,
+}
+
+impl RepeatState {
+    pub fn from_api(s: &str) -> Option<Self> {
+        match s {
+            "off" => Some(Self::Off),
+            "track" => Some(Self::Track),
+            "context" => Some(Self::Context),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaybackState {
+    pub shuffle: bool,
+    pub repeat: RepeatState,
+}
