@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 ratatui = "0.26"
 crossterm = "0.27"
+fuzzy-matcher = "0.3"
 toml = "0.8"
 anyhow = "1"
 reqwest = { version = "0.12", features = ["blocking", "json"] }

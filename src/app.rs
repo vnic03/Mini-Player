@@ -38,6 +38,9 @@ pub struct BrowserState {
     pub opened_playlist_id: Option<String>,
     pub opened_playlist_uri: Option<String>,
     pub opened_playlist_name: Option<String>,
+
+    pub search_active: bool,
+    pub search_query: String,
 }
 
 impl BrowserState {
@@ -61,6 +64,8 @@ impl BrowserState {
             opened_playlist_id: None,
             opened_playlist_uri: None,
             opened_playlist_name: None,
+            search_active: false,
+            search_query: String::new(),
         }
     }
 
@@ -70,6 +75,32 @@ impl BrowserState {
 
     fn selected_track_index(&self) -> Option<usize> {
         self.tracks_state.selected()
+    }
+
+    pub fn filtered_track_indices(&self) -> Vec<usize> {
+        use fuzzy_matcher::FuzzyMatcher;
+        use fuzzy_matcher::skim::SkimMatcherV2;
+
+        if self.search_query.trim().is_empty() {
+            return (0..self.tracks.len()).collect();
+        }
+
+        let q = self.search_query.trim();
+        let matcher = SkimMatcherV2::default();
+
+        let mut scored: Vec<(i64, usize)> = self
+            .tracks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, t)| {
+                let hay = format!("{} {}", t.artist, t.name);
+                matcher.fuzzy_match(&hay, q).map(|score| (score, i))
+            })
+            .collect();
+
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+
+        scored.into_iter().map(|(_, i)| i).collect()
     }
 }
 
@@ -404,19 +435,40 @@ impl App {
 
         self.browser.focus = BrowserFocus::Tracks;
 
-        self.load_tracks(&pl_id);
+        self.load_tracks_all(&pl_id);
+    }
+
+    fn load_tracks_all(&mut self, playlist_id: &str) {
+        match self.spotify.playlist_tracks_all(playlist_id) {
+            Ok(tracks) => {
+                self.browser.tracks = tracks;
+                self.browser.tracks_state.select(Some(0));
+                self.browser.tracks_next = None;
+                self.browser.tracks_offset = 0;
+            }
+            Err(e) => self.set_status(format!("Tracks Error: {e}"), Duration::from_secs(5)),
+        }
     }
 
     fn play_selected_track(&mut self) {
         let Some(uri) = &self.browser.opened_playlist_uri else {
             return;
         };
-        let Some(i) = self.browser.selected_track_index() else {
+
+        let Some(selected) = self.browser.selected_track_index() else {
             return;
         };
+
+        let idxs = self.browser.filtered_track_indices();
+
+        let Some(i) = idxs.get(selected).copied() else {
+            return;
+        };
+
         let Some(t) = self.browser.tracks.get(i) else {
             return;
         };
+
         let Some(track_uri) = t.uri.as_deref() else {
             return;
         };

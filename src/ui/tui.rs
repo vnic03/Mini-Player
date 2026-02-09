@@ -284,20 +284,29 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
 
                     f.render_stateful_widget(playlists, cols[0], &mut app.browser.playlists_state);
 
-                    // Right: tracks
-                    let right_title = match app.browser.focus {
-                        BrowserFocus::Tracks => Span::styled(
-                            " TRACKS ",
-                            Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-                        ),
-                        _ => Span::styled(" TRACKS ", Style::default().fg(DIM)),
-                    };
+                    // Right: tracks + search
+                    let right_title =
+                        if app.browser.search_active || !app.browser.search_query.is_empty() {
+                            Span::styled(
+                                format!(" TRACKS  /{} ", app.browser.search_query),
+                                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                            )
+                        } else {
+                            match app.browser.focus {
+                                BrowserFocus::Tracks => Span::styled(
+                                    " TRACKS ",
+                                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                                ),
+                                _ => Span::styled(" TRACKS ", Style::default().fg(DIM)),
+                            }
+                        };
 
                     let track_items = app
                         .browser
-                        .tracks
+                        .filtered_track_indices()
                         .iter()
-                        .map(|t| {
+                        .map(|&i| {
+                            let t = &app.browser.tracks[i];
                             let playable = t.uri.is_some();
                             let prefix = if playable { " " } else { "×" };
                             let line = format!("{prefix} {} — {}", t.artist, t.name);
@@ -365,6 +374,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
         }
 
         // ===== Keybindings =====
+
         if event::poll(UI_TICK)? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
@@ -380,6 +390,35 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
                     KeyCode::Char('r') if app.view == View::NowPlaying => app.cycle_repeat(),
                     KeyCode::Char('n') if app.view == View::NowPlaying => app.next_track(),
                     KeyCode::Char('p') if app.view == View::NowPlaying => app.prev_track(),
+
+                    // Browser: search mode
+                    KeyCode::Char('/')
+                        if app.view == View::Browser
+                            && app.browser.focus == BrowserFocus::Tracks =>
+                    {
+                        app.browser.search_active = true;
+                        app.browser.search_query.clear();
+                    }
+                    KeyCode::Esc if app.view == View::Browser && app.browser.search_active => {
+                        app.browser.search_active = false;
+                    }
+                    KeyCode::Backspace
+                        if app.view == View::Browser && app.browser.search_active =>
+                    {
+                        app.browser.search_query.pop();
+                    }
+                    KeyCode::Char(c)
+                        if app.view == View::Browser
+                            && app.browser.focus == BrowserFocus::Tracks
+                            && app.browser.search_active =>
+                    {
+                        if !c.is_control() {
+                            app.browser.search_query.push(c);
+                        }
+                    }
+                    KeyCode::Enter if app.view == View::Browser && app.browser.search_active => {
+                        app.browser.search_active = false;
+                    }
 
                     // Browser keys
                     KeyCode::Esc if app.view == View::Browser => app.browser_back(),
