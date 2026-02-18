@@ -1,10 +1,13 @@
 use anyhow::Result;
 use ratatui::widgets::ListState;
-use std::{thread, time::Duration};
+use std::thread;
 
+use crate::app::{STATUS_TTL_ERROR, STATUS_TTL_INFO};
 use crate::spotify::{Playlist, PlaylistTrack, SpotifyClient};
 
 use super::{App, View};
+
+const PLAYLIST_PAGE_LIMIT: u32 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrowserFocus {
@@ -219,7 +222,7 @@ impl App {
                     self.browser.tracks_next = None;
                     self.browser.tracks_offset = 0;
                     self.loading_playlist_id = None;
-                    self.set_status("Tracks loaded".to_string(), Duration::from_secs(2));
+                    self.set_status("Tracks loaded".to_string(), STATUS_TTL_INFO);
                 }
             }
 
@@ -227,7 +230,7 @@ impl App {
                 if self.browser.opened_playlist_id.as_deref() == Some(&playlist_id) {
                     self.loading_playlist_id = None;
                 }
-                self.set_status(format!("Tracks Error: {err}"), Duration::from_secs(5));
+                self.set_status(format!("Tracks Error: {err}"), STATUS_TTL_ERROR);
             }
         }
     }
@@ -235,7 +238,7 @@ impl App {
     // ================= Pagination =================
 
     fn load_playlists(&mut self) {
-        if let Ok((pls, next)) = self.spotify.playlists_page(50, 0) {
+        if let Ok((pls, next)) = self.spotify.playlists_page(PLAYLIST_PAGE_LIMIT, 0) {
             self.browser.playlists = pls;
             self.browser.playlists_next = next;
             self.browser.playlists_offset = 0;
@@ -247,9 +250,9 @@ impl App {
         let Some(_) = self.browser.playlists_next else {
             return;
         };
-        let offset = self.browser.playlists_offset + 50;
+        let offset = self.browser.playlists_offset + PLAYLIST_PAGE_LIMIT;
 
-        if let Ok((mut more, next)) = self.spotify.playlists_page(50, offset) {
+        if let Ok((mut more, next)) = self.spotify.playlists_page(PLAYLIST_PAGE_LIMIT, offset) {
             self.browser.playlists.append(&mut more);
             self.browser.playlists_offset = offset;
             self.browser.playlists_next = next;
@@ -324,7 +327,6 @@ impl App {
         self.browser.tracks_offset = 0;
 
         self.loading_playlist_id = Some(playlist_id.to_string());
-        self.set_status("Loading tracks…".to_string(), Duration::from_secs(60));
 
         let tx = self.bg_tx.clone();
         let playlist_id = playlist_id.to_string();

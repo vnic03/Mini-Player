@@ -12,6 +12,10 @@ use crate::ui::cover;
 mod browser;
 pub use browser::{BgMsg, BrowserFocus, BrowserState};
 
+const INITIAL_LAST_FETCH_BACKDATE: Duration = Duration::from_secs(10);
+pub const STATUS_TTL_ERROR: Duration = Duration::from_secs(3);
+pub const STATUS_TTL_INFO: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     NowPlaying,
@@ -63,7 +67,7 @@ impl App {
             cover_dirty: true,
             status: "Ready".to_string(),
             status_until: None,
-            last_fetch: Instant::now() - Duration::from_secs(10),
+            last_fetch: Instant::now() - INITIAL_LAST_FETCH_BACKDATE,
             last_tick: Instant::now(),
             progress_anchor_ms: 0,
             progress_anchor_instant: Instant::now(),
@@ -112,20 +116,20 @@ impl App {
                 self.sync_cover_from_now();
                 self.sync_playback_state(v);
             }
-            Err(e) => self.set_status(format!("Error: {e}"), Duration::from_secs(5)),
+            Err(e) => self.set_status(format!("Error: {e}"), STATUS_TTL_ERROR),
         }
 
         // playback
         match self.spotify.playback_state() {
             Ok(st) => self.playback = st,
-            Err(e) => self.set_status(format!("Playback Error: {e}"), Duration::from_secs(5)),
+            Err(e) => self.set_status(format!("Playback Error: {e}"), STATUS_TTL_ERROR),
         }
     }
 
     pub fn force_refresh(&mut self) {
         match self.spotify.force_refresh() {
             Ok(_) => self.status = "Refreshed token".into(),
-            Err(e) => self.set_status(format!("Refresh failed: {e}"), Duration::from_secs(5)),
+            Err(e) => self.set_status(format!("Refresh failed: {e}"), STATUS_TTL_ERROR),
         }
     }
 
@@ -148,11 +152,11 @@ impl App {
             Ok(_) => {
                 self.set_status(
                     format!("Shuffle: {}", if next { "ON" } else { "OFF" }),
-                    Duration::from_secs(2),
+                    STATUS_TTL_INFO,
                 );
                 self.fetch_now_playing();
             }
-            Err(e) => self.set_status(format!("Shuffle Error: {e}"), Duration::from_secs(5)),
+            Err(e) => self.set_status(format!("Shuffle Error: {e}"), STATUS_TTL_ERROR),
         }
     }
 
@@ -176,10 +180,10 @@ impl App {
                     RepeatState::Context => "CONTEXT",
                     RepeatState::Track => "TRACK",
                 };
-                self.set_status(format!("Repeat: {label}"), Duration::from_secs(2));
+                self.set_status(format!("Repeat: {label}"), STATUS_TTL_INFO);
                 self.fetch_now_playing();
             }
-            Err(e) => self.set_status(format!("Repeat Error: {e}"), Duration::from_secs(5)),
+            Err(e) => self.set_status(format!("Repeat Error: {e}"), STATUS_TTL_ERROR),
         }
     }
 
@@ -193,7 +197,7 @@ impl App {
 
         match res {
             Ok(_) => self.fetch_now_playing(),
-            Err(e) => self.set_status(format!("Control Error: {e}"), Duration::from_secs(5)),
+            Err(e) => self.set_status(format!("Control Error: {e}"), STATUS_TTL_ERROR),
         }
     }
 

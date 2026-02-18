@@ -9,6 +9,7 @@ mod auth;
 pub use api::{NowPlaying, PlaybackState, Playlist, PlaylistTrack, RepeatState};
 
 const EXPIRY_SAFETY_MARGIN_SECS: u64 = 30;
+const DEVICE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(300);
 
 pub struct SpotifyClient {
     client_id: String,
@@ -205,7 +206,7 @@ impl SpotifyClient {
                     .map_err(|e| anyhow!("Shuffle failed after refresh: {:?}", e))
             }
             Err(api::ApiError::NotFound) => {
-                std::thread::sleep(std::time::Duration::from_millis(300));
+                std::thread::sleep(DEVICE_RETRY_DELAY);
                 let dev = self.ensure_device_id()?;
                 api::set_shuffle(&self.http, &self.token.access_token, dev.as_deref(), state)
                     .map(|_| ())
@@ -251,7 +252,7 @@ impl SpotifyClient {
                 .map_err(|e| anyhow!("Repeat failed after refresh: {:?}", e))
             }
             Err(api::ApiError::NotFound) => {
-                std::thread::sleep(std::time::Duration::from_millis(300));
+                std::thread::sleep(DEVICE_RETRY_DELAY);
                 let dev = self.ensure_device_id()?;
                 api::set_repeat(
                     &self.http,
@@ -356,7 +357,7 @@ impl SpotifyClient {
             }
 
             Err(api::ApiError::NotFound) => {
-                std::thread::sleep(std::time::Duration::from_millis(300));
+                std::thread::sleep(DEVICE_RETRY_DELAY);
 
                 let dev = self.ensure_device_id()?;
                 if dev.is_none() {

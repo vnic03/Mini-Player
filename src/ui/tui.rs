@@ -20,7 +20,7 @@ use crate::app::{App, BrowserFocus, View};
 use crate::spotify::RepeatState;
 use crate::ui::cover;
 
-const ACCENT: Color = Color::Rgb(168, 138, 255);
+const ACCENT: Color = Color::Rgb(168, 138, 255); // Purple
 const FG: Color = Color::White;
 const DIM: Color = Color::DarkGray;
 
