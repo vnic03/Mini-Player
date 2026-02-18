@@ -27,7 +27,7 @@ const DIM: Color = Color::DarkGray;
 // Terminal cell aspect ratio
 const CELL_ASPECT: f32 = 2.0;
 
-const UI_TICK: Duration = Duration::from_millis(100);
+const UI_TICK: Duration = Duration::from_millis(4);
 const FETCH_INTERVAL: Duration = Duration::from_millis(800);
 
 pub fn run() -> Result<()> {
@@ -54,8 +54,89 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
     let mut last_cover_area: Option<Rect> = None;
 
     loop {
+        while event::poll(Duration::from_millis(0))? {
+            match event::read()? {
+                Event::Key(key)
+                    if key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat =>
+                {
+                    match key.code {
+                        KeyCode::Char('q') => return Ok(()),
+
+                        // Global-ish
+                        KeyCode::Char('b') => app.toggle_browser(),
+
+                        // NowPlaying keys
+                        KeyCode::Char('R') if app.view == View::NowPlaying => app.force_refresh(),
+                        KeyCode::Char(' ') if app.view == View::NowPlaying => {
+                            app.toggle_play_pause()
+                        }
+                        KeyCode::Char('s') if app.view == View::NowPlaying => app.toggle_shuffle(),
+                        KeyCode::Char('r') if app.view == View::NowPlaying => app.cycle_repeat(),
+                        KeyCode::Char('n') if app.view == View::NowPlaying => app.next_track(),
+                        KeyCode::Char('p') if app.view == View::NowPlaying => app.prev_track(),
+
+                        // Browser: search mode
+                        KeyCode::Char('/')
+                            if app.view == View::Browser
+                                && app.browser.focus == BrowserFocus::Tracks =>
+                        {
+                            app.browser.search_active = true;
+                            app.browser.search_query.clear();
+                            app.browser.mark_query_changed();
+                        }
+                        KeyCode::Esc if app.view == View::Browser && app.browser.search_active => {
+                            app.browser.search_active = false;
+                        }
+                        KeyCode::Backspace
+                            if app.view == View::Browser && app.browser.search_active =>
+                        {
+                            app.browser.search_query.pop();
+                            app.browser.mark_query_changed();
+                        }
+                        KeyCode::Char(c)
+                            if app.view == View::Browser
+                                && app.browser.focus == BrowserFocus::Tracks
+                                && app.browser.search_active =>
+                        {
+                            if !c.is_control() {
+                                app.browser.search_query.push(c);
+                                app.browser.mark_query_changed();
+                            }
+                        }
+                        KeyCode::Enter
+                            if app.view == View::Browser && app.browser.search_active =>
+                        {
+                            app.browser.search_active = false;
+                        }
+
+                        // Browser keys
+                        KeyCode::Esc if app.view == View::Browser => app.browser_back(),
+                        KeyCode::Tab if app.view == View::Browser => app.browser_switch_focus(),
+                        KeyCode::Down if app.view == View::Browser => app.browser_move_down(),
+                        KeyCode::Up if app.view == View::Browser => app.browser_move_up(),
+                        KeyCode::Enter if app.view == View::Browser => app.browser_enter(),
+
+                        _ => {}
+                    }
+                }
+
+                Event::Resize(_, _) => {
+                    if cover::is_kitty() && app.view == View::NowPlaying {
+                        app.cover_dirty = true;
+                    }
+                }
+
+                _ => {}
+            }
+        }
+
+        // update after input to fix delay
         app.tick();
         app.maybe_fetch(FETCH_INTERVAL);
+
+        if app.view == View::Browser {
+            app.browser.update_filter_cache();
+        }
 
         terminal.draw(|f| {
             let size = f.size();
@@ -303,7 +384,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
 
                     let track_items = app
                         .browser
-                        .filtered_track_indices()
+                        .filtered_cache
                         .iter()
                         .map(|&i| {
                             let t = &app.browser.tracks[i];
@@ -373,74 +454,9 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> 
             }
         }
 
-        // ===== Keybindings =====
-
-        if event::poll(UI_TICK)? {
-            match event::read()? {
-                Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
-                    KeyCode::Char('q') => break,
-
-                    // Global-ish
-                    KeyCode::Char('b') => app.toggle_browser(),
-
-                    // NowPlaying keys
-                    KeyCode::Char('R') if app.view == View::NowPlaying => app.force_refresh(),
-                    KeyCode::Char(' ') if app.view == View::NowPlaying => app.toggle_play_pause(),
-                    KeyCode::Char('s') if app.view == View::NowPlaying => app.toggle_shuffle(),
-                    KeyCode::Char('r') if app.view == View::NowPlaying => app.cycle_repeat(),
-                    KeyCode::Char('n') if app.view == View::NowPlaying => app.next_track(),
-                    KeyCode::Char('p') if app.view == View::NowPlaying => app.prev_track(),
-
-                    // Browser: search mode
-                    KeyCode::Char('/')
-                        if app.view == View::Browser
-                            && app.browser.focus == BrowserFocus::Tracks =>
-                    {
-                        app.browser.search_active = true;
-                        app.browser.search_query.clear();
-                    }
-                    KeyCode::Esc if app.view == View::Browser && app.browser.search_active => {
-                        app.browser.search_active = false;
-                    }
-                    KeyCode::Backspace
-                        if app.view == View::Browser && app.browser.search_active =>
-                    {
-                        app.browser.search_query.pop();
-                    }
-                    KeyCode::Char(c)
-                        if app.view == View::Browser
-                            && app.browser.focus == BrowserFocus::Tracks
-                            && app.browser.search_active =>
-                    {
-                        if !c.is_control() {
-                            app.browser.search_query.push(c);
-                        }
-                    }
-                    KeyCode::Enter if app.view == View::Browser && app.browser.search_active => {
-                        app.browser.search_active = false;
-                    }
-
-                    // Browser keys
-                    KeyCode::Esc if app.view == View::Browser => app.browser_back(),
-                    KeyCode::Tab if app.view == View::Browser => app.browser_switch_focus(),
-                    KeyCode::Down if app.view == View::Browser => app.browser_move_down(),
-                    KeyCode::Up if app.view == View::Browser => app.browser_move_up(),
-                    KeyCode::Enter if app.view == View::Browser => app.browser_enter(),
-
-                    _ => {}
-                },
-
-                Event::Resize(_, _) => {
-                    if cover::is_kitty() && app.view == View::NowPlaying {
-                        app.cover_dirty = true;
-                    }
-                }
-                _ => {}
-            }
-        }
+        // tiny sleep so it doesn't burn a core
+        std::thread::sleep(UI_TICK);
     }
-
-    Ok(())
 }
 
 fn fmt_ms(ms: u64) -> String {

@@ -13,7 +13,7 @@ pub use player::{
     currently_playing, get_device_id, next_track, pause, play, play_in_context, playback_state,
     previous_track, set_repeat, set_shuffle,
 };
-pub use playlists::{playlist_tracks_all, playlist_tracks_page, playlists_all, playlists_page};
+pub use playlists::{playlist_tracks_all, playlists_page};
 
 pub(crate) const CURRENTLY_PLAYING_URL: &str =
     "https://api.spotify.com/v1/me/player/currently-playing";

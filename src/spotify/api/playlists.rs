@@ -37,27 +37,6 @@ pub fn playlists_page(
     Ok((playlists, page.next))
 }
 
-pub fn playlists_all(
-    client: &Client,
-    access_token: &str,
-) -> std::result::Result<Vec<Playlist>, ApiError> {
-    let mut out = Vec::new();
-    let mut offset: u32 = 0;
-    let limit: u32 = 50;
-
-    loop {
-        let (mut chunk, next) = playlists_page(client, access_token, limit, offset)?;
-        out.append(&mut chunk);
-
-        if next.is_none() {
-            break;
-        }
-        offset += limit;
-    }
-
-    Ok(out)
-}
-
 pub fn playlist_tracks_page(
     client: &Client,
     access_token: &str,

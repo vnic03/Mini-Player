@@ -10,6 +10,7 @@ pub struct NowPlaying {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct Playlist {
     pub id: String,
     pub name: String,
@@ -19,6 +20,7 @@ pub struct Playlist {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct PlaylistTrack {
     pub id: Option<String>,
     pub uri: Option<String>,

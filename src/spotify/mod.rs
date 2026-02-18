@@ -43,6 +43,11 @@ impl SpotifyClient {
         })
     }
 
+    // alias for background handling
+    pub fn for_bg() -> Result<Self> {
+        SpotifyClient::new()
+    }
+
     pub fn refresh_if_needed(&mut self) -> Result<()> {
         if self.token_needs_refresh()? {
             self.refresh_and_persist()?;
@@ -86,57 +91,6 @@ impl SpotifyClient {
                 self.refresh_and_persist()?;
                 api::playlists_page(&self.http, &self.token.access_token, limit, offset)
                     .map_err(|e| anyhow!("API error after refresh: {:?}", e))
-            }
-            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
-            Err(api::ApiError::Other(e)) => Err(e),
-            Err(api::ApiError::NotFound) => Ok((vec![], None)),
-            Err(e) => Err(anyhow!(e)),
-        }
-    }
-
-    pub fn playlists_all(&mut self) -> Result<Vec<api::Playlist>> {
-        self.refresh_if_needed()?;
-
-        match api::playlists_all(&self.http, &self.token.access_token) {
-            Ok(v) => Ok(v),
-            Err(api::ApiError::Unauthorized) => {
-                self.refresh_and_persist()?;
-                api::playlists_all(&self.http, &self.token.access_token)
-                    .map_err(|e| anyhow!("API error after refresh: {:?}", e))
-            }
-            Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
-            Err(api::ApiError::Other(e)) => Err(e),
-            Err(api::ApiError::NotFound) => Ok(vec![]),
-            Err(e) => Err(anyhow!(e)),
-        }
-    }
-
-    pub fn playlist_tracks_page(
-        &mut self,
-        playlist_id: &str,
-        limit: u32,
-        offset: u32,
-    ) -> Result<(Vec<api::PlaylistTrack>, Option<String>)> {
-        self.refresh_if_needed()?;
-
-        match api::playlist_tracks_page(
-            &self.http,
-            &self.token.access_token,
-            playlist_id,
-            limit,
-            offset,
-        ) {
-            Ok(v) => Ok(v),
-            Err(api::ApiError::Unauthorized) => {
-                self.refresh_and_persist()?;
-                api::playlist_tracks_page(
-                    &self.http,
-                    &self.token.access_token,
-                    playlist_id,
-                    limit,
-                    offset,
-                )
-                .map_err(|e| anyhow!("API error after refresh: {:?}", e))
             }
             Err(api::ApiError::Forbidden(msg)) => Err(anyhow!(msg)),
             Err(api::ApiError::Other(e)) => Err(e),
