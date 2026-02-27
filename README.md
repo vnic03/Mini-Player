@@ -5,8 +5,6 @@
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Status](https://img.shields.io/badge/Status-Active-success)
 
-A terminal-based Spotify mini player built in Rust.
-
 Mini Player provides a lightweight TUI for controlling Spotify playback and browsing your music without opening the full Spotify desktop app.
 
 ![Mini Player Screenshot](assets/example.png)
