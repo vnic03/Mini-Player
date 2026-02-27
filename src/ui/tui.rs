@@ -31,6 +31,8 @@ const UI_TICK: Duration = Duration::from_millis(4);
 const FETCH_INTERVAL: Duration = Duration::from_millis(800);
 
 pub fn run() -> Result<()> {
+    let mut app = App::new()?;
+
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -38,7 +40,7 @@ pub fn run() -> Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let res = run_app(&mut terminal);
+    let res = run_app(&mut terminal, &mut app);
 
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
@@ -47,9 +49,7 @@ pub fn run() -> Result<()> {
     res
 }
 
-fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<()> {
-    let mut app = App::new()?;
-
+fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, app: &mut App) -> Result<()> {
     // For kitty icat
     let mut last_cover_area: Option<Rect> = None;
 

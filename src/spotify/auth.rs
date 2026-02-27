@@ -43,7 +43,6 @@ pub fn oauth_pkce_login(client_id: &str) -> Result<TokenCache> {
     let auth_url = build_auth_url(client_id, &challenge, &state)?;
     open::that(auth_url.as_str())?;
 
-    // Small preflight check (keeps the original behavior)
     let _ = LISTEN_ADDR
         .to_socket_addrs()?
         .next()
@@ -58,7 +57,6 @@ pub fn oauth_pkce_login(client_id: &str) -> Result<TokenCache> {
 
     let params = parse_callback_query(request.url())?;
 
-    // Always answer the browser quickly.
     let _ = request.respond(Response::from_string(OK_HTML));
 
     let code = params

@@ -4,7 +4,7 @@
 //! on disk to avoid re-running the OAuth login flow on every application start.
 //!
 //! The cache is stored inside the application's XDG config directory
-//! (e.g. `~/.config/spotify-widget/token.json`).
+//! (e.g. `~/.config/mini-player/token.json`).
 //!
 //! On startup, an automatic migration from a legacy token path is performed
 //! if a cached token already exists.
